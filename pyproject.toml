@@ -1,0 +1,31 @@
+[tool.poetry]
+name = "physics-informed-ai"
+version = "0.1.0"
+description = "Playground for RNNs, Neural ODEs, and state-space models with physics-informed learning"
+authors = ["Pål Mathisen <paalma10sen@gmail.com>"]
+readme = "README.md"
+package-mode = false
+
+[tool.poetry.dependencies]
+python = "^3.12"
+torch = "^2.3.0"
+torchvision = "^0.18.0"
+torchaudio = "^2.3.0"
+torchdiffeq = "^0.2.3"
+numpy = "^1.26.0"
+scipy = "^1.13.0"
+matplotlib = "^3.9.0"
+seaborn = "^0.13.0"
+pandas = "^2.2.0"
+tqdm = "^4.66.0"
+jupyter = "^1.0.0"
+ipykernel = "^6.29.0"
+
+[tool.poetry.group.dev.dependencies]
+black = "^24.4.0"
+flake8 = "^7.0.0"
+isort = "^5.13.0"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
