@@ -8,6 +8,7 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.data import TensorDataset, DataLoader
 import matplotlib.pyplot as plt
 import numpy as np
 import random
@@ -29,7 +30,7 @@ stride = 20
 T_total = 500
 dt = 0.01
 learning_rate = 0.005
-epochs = 200
+epochs = 10
 weight_decay = 0.0001
 hidden_size = 128  
 num_layers = 3     
@@ -160,13 +161,21 @@ y_long = euler_angles
 
 X, Y = slice_sequences(x_long, y_long, seq_len, stride=stride)
 
-# Normalize
+# ------------------------------------------------------------------------------------------
+# Normalize and move to device
+# ------------------------------------------------------------------------------------------
 mean = X.mean(dim=(0, 1), keepdim=True)
 std = X.std(dim=(0, 1), keepdim=True) + 1e-8
 X_norm = (X - mean) / std
-
 X_norm = X_norm.to(device)
 Y = Y.to(device)
+
+# ------------------------------------------------------------------------------------------
+# Create dataset and loader
+# ------------------------------------------------------------------------------------------
+dataset = TensorDataset(X_norm, Y)
+loader = DataLoader(dataset, batch_size=32, shuffle=True)  # adjust batch size if GPU memory is low
+
 
 # ------------------------------------------------------------------------------------------
 # Pure PyTorch batch Euler-to-matrix for SO(3) loss
@@ -237,16 +246,26 @@ loss_history = []
 
 for epoch in range(epochs):
     model.train()
-    optimizer.zero_grad()
-    y_pred = model(X_norm)
-    loss = so3_weighted_loss(y_pred, Y, alpha)
-    loss.backward()
-    optimizer.step()
-    loss_history.append(loss.item())
+    epoch_loss = 0.0
+    all_preds = []
+    all_labels = []
+    for X_batch, Y_batch in loader:
+        optimizer.zero_grad()
+        y_pred = model(X_batch)
+        loss = so3_weighted_loss(y_pred, Y_batch, alpha)
+        loss.backward()
+        optimizer.step()
+        epoch_loss += loss.item()
+        # collect for epoch-wide metrics
+        all_preds.append(y_pred.detach().cpu())
+        all_labels.append(Y_batch.detach().cpu())
     if epoch % 1 == 0 or epoch == epochs - 1:
         # For logging, compute mean and RMSE angle in deg
-        R_pred = euler_to_matrix_batch_torch(y_pred)
-        R_true = euler_to_matrix_batch_torch(Y)
+        all_preds = torch.cat(all_preds, dim=0).to(device)
+        all_labels = torch.cat(all_labels, dim=0).to(device)
+
+        R_pred = euler_to_matrix_batch_torch(all_preds)
+        R_true = euler_to_matrix_batch_torch(all_labels)
         R_err = torch.matmul(R_pred.transpose(1,2), R_true)
         trace = R_err[:,0,0] + R_err[:,1,1] + R_err[:,2,2]
         angle = torch.acos(torch.clamp((trace-1)/2, -1.0, 1.0))
@@ -258,8 +277,14 @@ for epoch in range(epochs):
 # --- Evaluation ---
 # ------------------------------------------------------------------------------------------
 model.eval()
+all_preds = []
+
 with torch.no_grad():
-    y_eval = model(X_norm)
+    for X_batch in DataLoader(torch.tensor(X_norm, dtype=torch.float32), batch_size=64):
+        X_batch = X_batch.to(device)
+        y_batch_pred = model(X_batch)
+        all_preds.append(y_batch_pred.cpu())
+    y_eval = torch.cat(all_preds, dim=0)
     R_pred = euler_to_matrix_batch_torch(y_eval)
     R_true = euler_to_matrix_batch_torch(Y)
     R_err = torch.matmul(R_pred.transpose(1,2), R_true)
